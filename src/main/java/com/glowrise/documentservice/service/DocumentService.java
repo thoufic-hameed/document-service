@@ -2,6 +2,7 @@ package com.glowrise.documentservice.service;
 
 import com.glowrise.documentservice.model.Document;
 import com.glowrise.documentservice.model.DocumentChunk;
+import com.glowrise.documentservice.producer.DocumentEventProducer;
 import com.glowrise.documentservice.record.PageText;
 import com.glowrise.documentservice.repository.DocumentRepository;
 import jakarta.validation.constraints.NotEmpty;
@@ -19,26 +20,27 @@ public class DocumentService {
     private final DocumentExtractionService documentExtractionService;
     private final DocumentChunkService documentChunkService;
     private final DocumentRepository documentRepository;
+    private final DocumentEventProducer documentEventProducer;
 
-    public DocumentService(DocumentUploadService documentUploadService, DocumentExtractionService documentExtractionService, DocumentChunkService documentChunkService, DocumentRepository documentRepository) {
+    public DocumentService(DocumentUploadService documentUploadService, DocumentExtractionService documentExtractionService, DocumentChunkService documentChunkService, DocumentRepository documentRepository,  DocumentEventProducer documentEventProducer) {
         this.documentUploadService = documentUploadService;
         this.documentExtractionService = documentExtractionService;
         this.documentChunkService = documentChunkService;
         this.documentRepository = documentRepository;
+        this.documentEventProducer = documentEventProducer;
     }
 
     public String processDocument(MultipartFile doc) {
         String documentId = documentUploadService.uploadDocument(doc);
         List<PageText> pt = documentExtractionService.extractPDFChunk(doc);
-        documentChunkService.createAndStoreChunks(documentId,pt);
+        if ( documentChunkService.createAndStoreChunks(documentId,pt) > 0 ) {
+            documentEventProducer.publishDocumentChunkCreated(documentId, doc.getOriginalFilename());
+        }
         return documentId;
     }
 
     public Document getDocumentById(@NotEmpty String docId) {
-        // Avoid getReferenceById: it returns a lazy proxy which will throw
-        // "No row with the given identifier exists for entity" later during
-        // Jackson serialization if the entity doesn't exist. Use findById
-        // to explicitly check existence and return a clear error.
+
         return documentRepository.findById(docId)
                 .orElseThrow(() -> new DocumentNotFoundException("Document not found for id: " + docId));
     }
